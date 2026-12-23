@@ -1,0 +1,534 @@
+﻿<Page
+    x:Name="pageRoot"
+    x:Class="NeonStore.NewAccount"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:NeonStore"
+    xmlns:common="using:NeonStore.Common"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Loaded="Page_Loaded"
+    Unloaded="Page_Unloaded" xmlns:controls="using:NeonStore.Controls">
+
+    <Page.Resources>
+        <Storyboard x:Name="SlideInStoryboard">
+            <DoubleAnimation
+                Storyboard.TargetName="MainPanelTransform"
+                Storyboard.TargetProperty="X"
+                From="60" To="0"
+                Duration="0:0:0.45">
+                <DoubleAnimation.EasingFunction>
+                    <CubicEase EasingMode="EaseOut"/>
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation
+                Storyboard.TargetName="MainContentGrid"
+                Storyboard.TargetProperty="Opacity"
+                From="0" To="1"
+                Duration="0:0:0.3"/>
+        </Storyboard>
+
+        <!-- Borderless Metro Text Button Style (matches SelectedApp pagination) -->
+        <Style x:Key="MetroPaginationTextButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="0,6"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <ContentPresenter x:Name="ContentPresenter"
+                                              Content="{TemplateBinding Content}"
+                                              Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal"/>
+                                    <VisualState x:Name="PointerOver">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ContentPresenter"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.7" Duration="0:0:0.1"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ContentPresenter"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.4" Duration="0:0:0.05"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ContentPresenter"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.25" Duration="0"/>
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.Background>
+            <ImageBrush Stretch="UniformToFill" ImageSource="ms-appx:///Assets/Store1.png"/>
+        </Grid.Background>
+        <Grid.ChildrenTransitions>
+            <TransitionCollection>
+                <EntranceThemeTransition/>
+            </TransitionCollection>
+        </Grid.ChildrenTransitions>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="140"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: Back button and page title -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="120"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="backButton"
+                    Margin="39,59,39,0"
+                    Command="{Binding NavigationHelper.GoBackCommand, ElementName=pageRoot}"
+                    Style="{StaticResource NavigationBackButtonNormalStyle}"
+                    VerticalAlignment="Top"
+                    AutomationProperties.Name="Back"
+                    AutomationProperties.AutomationId="BackButton"
+                    AutomationProperties.ItemType="Navigation Button"/>
+            <TextBlock x:Name="pageTitle"
+                       Text="Account"
+                       Style="{StaticResource HeaderTextBlockStyle}"
+                       Grid.Column="1"
+                       IsHitTestVisible="false"
+                       TextWrapping="NoWrap"
+                       VerticalAlignment="Bottom"
+                       Margin="0,0,30,40"/>
+        </Grid>
+
+        <!-- Row 1: Horizontally scrollable Account + Reviews content -->
+        <ScrollViewer Grid.Row="1"
+                      ZoomMode="Disabled"
+                      HorizontalScrollMode="Auto"
+                      HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollMode="Disabled"
+                      VerticalScrollBarVisibility="Disabled">
+
+            <Grid x:Name="MainContentGrid"
+                  Margin="120,10,80,40"
+                  Opacity="0">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="MainPanelTransform" X="60"/>
+                </Grid.RenderTransform>
+
+                <Grid.ColumnDefinitions>
+                    <!-- Column 0: Account Profile / Auth Forms -->
+                    <ColumnDefinition Width="380"/>
+                    <ColumnDefinition Width="60"/>
+                    <!-- Column 2: User Reviews (4 per page) -->
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ========================= -->
+                <!-- COLUMN 0: Account Details -->
+                <!-- ========================= -->
+                <ScrollViewer Grid.Column="0"
+                              VerticalScrollMode="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollMode="Disabled"
+                              ZoomMode="Disabled">
+                    <StackPanel>
+
+                        <TextBlock Style="{StaticResource BodyTextBlockStyle}"
+                                   Foreground="#CCFFFFFF"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,22"
+                                   Text="Sign in to NeonStore to start using reviews, ratings, and more features. Join the community to share your thoughts, discover apps, and get a more personalized experience."/>
+
+                        <!-- LOGGED IN PROFILE PANEL -->
+                        <StackPanel x:Name="ProfilePanel"
+                                    Orientation="Vertical"
+                                    Visibility="Collapsed"
+                                    Margin="0,0,0,20">
+
+                            <!-- Square Avatar -->
+                            <Border x:Name="ProfileAvatarContainer"
+                                    Width="120"
+                                    Height="120"
+                                    Margin="0,0,0,14"
+                                    HorizontalAlignment="Left"
+                                    Visibility="Collapsed">
+                                <Border.Background>
+                                    <ImageBrush x:Name="ProfileAvatarBrush" Stretch="UniformToFill"/>
+                                </Border.Background>
+                            </Border>
+
+                            <TextBlock x:Name="LoginStatusText"
+                                       Text="Logged In"
+                                       FontFamily="Segoe UI Light"
+                                       FontSize="26"
+                                       FontWeight="Light"
+                                       Foreground="White"
+                                       TextWrapping="Wrap"/>
+
+                            <TextBlock x:Name="SessionExpiryText"
+                                       Text=""
+                                       FontSize="13"
+                                       FontWeight="Light"
+                                       Foreground="#B3FFFFFF"
+                                       Margin="0,4,0,0"
+                                       TextWrapping="Wrap"/>
+
+                            <!-- Review Counter Display -->
+                            <StackPanel Orientation="Horizontal" Margin="0,16,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="UserReviewCountText"
+                                           Text="0"
+                                           FontFamily="Segoe UI"
+                                           FontWeight="Light"
+                                           FontSize="42"
+                                           Foreground="{StaticResource AccentBrush}"
+                                           VerticalAlignment="Bottom"
+                                           LineHeight="42"/>
+                                <TextBlock Text="reviews"
+                                           FontFamily="Segoe UI"
+                                           FontWeight="Normal"
+                                           FontSize="13"
+                                           Foreground="#99FFFFFF"
+                                           Margin="8,0,0,6"
+                                           VerticalAlignment="Bottom"/>
+                            </StackPanel>
+
+                            <Button x:Name="SignOutButton"
+                                    Content="Sign Out"
+                                    Background="#444444"
+                                    Foreground="White"
+                                    BorderThickness="0"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,24,0,0"
+                                    Visibility="Collapsed">
+                                <Button.Flyout>
+                                    <Flyout>
+                                        <StackPanel Width="250">
+                                            <TextBlock Text="Are you sure you want to sign out?"
+                                                       Style="{StaticResource BodyTextBlockStyle}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,0,0,10"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button Content="Cancel" Margin="0,0,10,0" Click="CancelSignOut_Click"/>
+                                                <Button Content="Sign Out" Background="DarkRed" Foreground="White" Click="ConfirmSignOut_Click"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- LOGGED OUT: Inline Pivot-style Tabs (Discord + Sign In / Register) -->
+                        <StackPanel x:Name="SignedOutPanel" Visibility="Collapsed">
+
+                            <Button x:Name="DiscordSignInButton"
+                                    Content="Sign In with Discord"
+                                    Background="#5865F2"
+                                    Foreground="White"
+                                    BorderThickness="0"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,0,0,20"
+                                    Click="DiscordSignIn_Click"/>
+
+                            <!-- Lightweight Metro Tab Headers -->
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <Button x:Name="SignInTabBtn"
+                                        Content="Sign In"
+                                        Style="{StaticResource MetroPaginationTextButtonStyle}"
+                                        FontSize="20"
+                                        FontWeight="Light"
+                                        Margin="0,0,24,0"
+                                        Click="SignInTabBtn_Click"/>
+                                <Button x:Name="RegisterTabBtn"
+                                        Content="Register"
+                                        Style="{StaticResource MetroPaginationTextButtonStyle}"
+                                        FontSize="20"
+                                        FontWeight="Light"
+                                        Foreground="#99FFFFFF"
+                                        Click="RegisterTabBtn_Click"/>
+                            </StackPanel>
+
+                            <!-- Sign In Form -->
+                            <StackPanel x:Name="SignInFormPanel">
+                                <TextBox x:Name="UsernameBox" Header="Username" Margin="0,0,0,12"/>
+                                <PasswordBox x:Name="PasswordBox" Header="Password" Margin="0,0,0,18"/>
+                                <Button Content="Login"
+                                        Background="{StaticResource AccentBrush}"
+                                        Foreground="White"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        Click="Login_Click"/>
+                            </StackPanel>
+
+                            <!-- Register Form -->
+                            <StackPanel x:Name="RegisterFormPanel" Visibility="Collapsed">
+                                <TextBox x:Name="EmailBox" Header="Email" Margin="0,0,0,10"/>
+                                <TextBox x:Name="RegUsernameBox" Header="Username" Margin="0,0,0,10"/>
+                                <PasswordBox x:Name="RegPasswordBox" Header="Password" Margin="0,0,0,10"/>
+                                <PasswordBox x:Name="ConfirmPasswordBox" Header="Confirm Password" Margin="0,0,0,18"/>
+                                <Button Content="Create Account"
+                                        Background="{StaticResource AccentBrush}"
+                                        Foreground="White"
+                                        BorderThickness="0"
+                                        HorizontalAlignment="Stretch"
+                                        Click="Register_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ========================= -->
+                <!-- COLUMN 2: User Reviews    -->
+                <!-- ========================= -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0"
+                               Text="Your Reviews"
+                               Foreground="White"
+                               FontSize="28"
+                               FontWeight="Light"
+                               Margin="0,0,0,14"/>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Horizontal 2x2 Metro Reviews GridView (4 per page) -->
+                        <GridView Grid.Column="0"
+                                  x:Name="ReviewsGrid"
+                                  SelectionMode="None"
+                                  IsItemClickEnabled="True"
+                                  ItemClick="ReviewsGrid_ItemClick"
+                                  ScrollViewer.HorizontalScrollMode="Disabled"
+                                  ScrollViewer.VerticalScrollMode="Disabled">
+
+                            <GridView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <ItemsWrapGrid Orientation="Vertical" MaximumRowsOrColumns="2"/>
+                                </ItemsPanelTemplate>
+                            </GridView.ItemsPanel>
+
+                            <GridView.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Width="360"
+                                            Height="190"
+                                            Background="#FF1A1A1E"
+                                            Margin="0,0,16,16"
+                                            Padding="16,14"
+                                            HorizontalAlignment="Left">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+
+                                            <Grid Grid.Row="0" Margin="0,0,0,10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <Grid Grid.Column="0"
+                                                      Width="42"
+                                                      Height="42"
+                                                      VerticalAlignment="Top"
+                                                      Margin="0,0,12,0">
+                                                    <Image Source="ms-appx:///Assets/user-200.png"
+                                                           Stretch="UniformToFill"
+                                                           Width="42"
+                                                           Height="42"/>
+                                                    <Image Stretch="UniformToFill"
+                                                           Width="42"
+                                                           Height="42">
+                                                        <Image.Source>
+                                                            <BitmapImage UriSource="{Binding avatar}"/>
+                                                        </Image.Source>
+                                                    </Image>
+                                                </Grid>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding username}"
+                                                               FontFamily="Segoe UI"
+                                                               FontWeight="SemiLight"
+                                                               FontSize="16"
+                                                               Foreground="White"
+                                                               TextTrimming="CharacterEllipsis"/>
+
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="★"
+                                                                   FontSize="12"
+                                                                   Foreground="{StaticResource AccentBrush}"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding rating}"
+                                                                   FontFamily="Segoe UI"
+                                                                   FontWeight="SemiBold"
+                                                                   FontSize="12"
+                                                                   Foreground="{StaticResource AccentBrush}"
+                                                                   Margin="3,0,6,0"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="•"
+                                                                   FontFamily="Segoe UI"
+                                                                   FontSize="10"
+                                                                   Foreground="#666666"
+                                                                   Margin="0,0,6,0"
+                                                                   VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding updatedAt}"
+                                                                   FontFamily="Segoe UI"
+                                                                   FontWeight="Normal"
+                                                                   FontSize="11"
+                                                                   Foreground="#8E8E93"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <TextBlock Grid.Row="1"
+                                                       Text="{Binding comment}"
+                                                       FontFamily="Segoe UI"
+                                                       FontWeight="Normal"
+                                                       FontSize="13"
+                                                       LineHeight="18"
+                                                       Foreground="#CCCCCC"
+                                                       TextWrapping="Wrap"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Top"
+                                                       HorizontalAlignment="Stretch"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </GridView.ItemTemplate>
+
+                            <GridView.ItemContainerStyle>
+                                <Style TargetType="GridViewItem">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="BorderThickness" Value="0"/>
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                                    <Setter Property="VerticalContentAlignment" Value="Top"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="GridViewItem">
+                                                <Border x:Name="Root"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderThickness="0">
+                                                    <ContentPresenter/>
+                                                    <VisualStateManager.VisualStateGroups>
+                                                        <VisualStateGroup x:Name="CommonStates">
+                                                            <VisualState x:Name="Normal"/>
+                                                            <VisualState x:Name="PointerOver">
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="Root"
+                                                                                     Storyboard.TargetProperty="Opacity"
+                                                                                     To="0.9" Duration="0:0:0.1"/>
+                                                                </Storyboard>
+                                                            </VisualState>
+                                                            <VisualState x:Name="Pressed">
+                                                                <Storyboard>
+                                                                    <DoubleAnimation Storyboard.TargetName="Root"
+                                                                                     Storyboard.TargetProperty="Opacity"
+                                                                                     To="0.75" Duration="0:0:0.05"/>
+                                                                </Storyboard>
+                                                            </VisualState>
+                                                        </VisualStateGroup>
+                                                    </VisualStateManager.VisualStateGroups>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </GridView.ItemContainerStyle>
+                        </GridView>
+
+                        <!-- Columned Pagination (4 per page) -->
+                        <StackPanel x:Name="PaginationPanel"
+                                    Grid.Column="1"
+                                    Orientation="Vertical"
+                                    VerticalAlignment="Top"
+                                    Margin="24,0,0,0"
+                                    Visibility="Collapsed">
+
+                            <TextBlock x:Name="PageIndicatorText"
+                                       Text="Page 1 of 1"
+                                       FontFamily="Segoe UI"
+                                       FontWeight="SemiLight"
+                                       FontSize="16"
+                                       Foreground="White"
+                                       Margin="0,0,0,8"/>
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="PrevPageBtn"
+                                        Content="Previous"
+                                        Style="{StaticResource MetroPaginationTextButtonStyle}"
+                                        Margin="0,0,16,0"
+                                        Click="PrevPageBtn_Click"/>
+                                <Button x:Name="NextPageBtn"
+                                        Content="Next"
+                                        Style="{StaticResource MetroPaginationTextButtonStyle}"
+                                        Click="NextPageBtn_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Empty State -->
+                    <StackPanel x:Name="EmptyStatePanel"
+                                Grid.Row="1"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Margin="0,20,0,0"
+                                Visibility="Collapsed">
+                        <TextBlock Text=":("
+                                   FontSize="64"
+                                   FontWeight="Light"
+                                   Foreground="#777777"
+                                   Margin="0,0,0,10"/>
+                        <TextBlock x:Name="EmptyStateTitleText"
+                                   Text="No reviews yet"
+                                   FontSize="28"
+                                   FontWeight="Light"
+                                   Foreground="#DDDDDD"
+                                   Margin="0,0,0,6"/>
+                        <TextBlock x:Name="EmptyStateSubtitleText"
+                                   Text="Your submitted app reviews will appear here."
+                                   FontSize="15"
+                                   FontWeight="Light"
+                                   Foreground="#999999"/>
+                    </StackPanel>
+                </Grid>
+
+            </Grid>
+        </ScrollViewer>
+        <!-- 1. FooterArt in the bottom (*) row, behind the ScrollViewer -->
+        <controls:HolidayFooterArt Grid.Row="1"
+                               x:Name="FooterArt"
+                               VerticalAlignment="Bottom"
+                               HorizontalAlignment="Stretch"
+                               IsHitTestVisible="False" />
+    </Grid>
+</Page>

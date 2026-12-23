@@ -13,6 +13,7 @@ using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Navigation;
 using Windows.Storage;
+using NeonStore.Controls;
 
 // The Settings Flyout item template is documented at http://go.microsoft.com/fwlink/?LinkId=273769
 
@@ -20,9 +21,19 @@ namespace NeonStore
 {
     public sealed partial class Personalization : SettingsFlyout
     {
+        private bool _isLoadingSettings = false;
         public Personalization()
         {
             this.InitializeComponent();
+            _isLoadingSettings = true;
+            try
+            {
+                HolidayThemesToggle.IsOn = HolidayFooterArt.IsHolidayThemesEnabled;
+            }
+            finally
+            {
+                _isLoadingSettings = false;
+            }
             LoadAccentSelection();
 
             object value =
@@ -45,6 +56,14 @@ namespace NeonStore
                 ApplicationData.Current.LocalSettings.Values["Toast"];
 
             ToastToggle.IsOn = toast == null ? true : (bool)toast;
+        }
+
+        private void HolidayThemesToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_isLoadingSettings) return;
+
+            HolidayFooterArt.IsHolidayThemesEnabled = HolidayThemesToggle.IsOn;
+            HolidayFooterArt.NotifySettingsChanged();
         }
 
         private void StoreHeaderToggle_Toggled(object sender, RoutedEventArgs e)

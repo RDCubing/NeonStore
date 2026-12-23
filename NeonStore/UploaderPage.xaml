@@ -8,7 +8,7 @@
     xmlns:common="using:NeonStore.Common"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d" Loaded="Page_Loaded">
+    mc:Ignorable="d" Loaded="Page_Loaded" xmlns:controls="using:NeonStore.Controls">
 
     <Page.Resources>
         <!-- TODO: Delete this line if the key AppName is declared in App.xaml -->
@@ -193,5 +193,11 @@
                 </Grid>
             </ScrollViewer>
         </Grid>
+        <!-- 1. FooterArt in the bottom (*) row, behind the ScrollViewer -->
+        <controls:HolidayFooterArt Grid.Row="1"
+                               x:Name="FooterArt"
+                               VerticalAlignment="Bottom"
+                               HorizontalAlignment="Stretch"
+                               IsHitTestVisible="False" />
     </Grid>
 </Page>

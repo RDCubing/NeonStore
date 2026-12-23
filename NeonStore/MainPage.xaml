@@ -5,7 +5,7 @@
     xmlns:local="using:NeonStore"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d" Loaded="Page_Loaded">
+    mc:Ignorable="d" Loaded="Page_Loaded" xmlns:controls="using:NeonStore.Controls">
     <Page.Resources>
         <x:String x:Key="ChevronGlyph">&#xE26B;</x:String>
         <Storyboard x:Name="SlideInStoryboard">
@@ -78,6 +78,159 @@
                         VerticalAlignment="Top"
                         Margin="0,20,0,0"/>
                 </Grid>
+                <!-- App Updates Section (max 4 apps) -->
+                <Grid x:Name="HomeUpdatesSection"
+      Width="Auto"
+      Margin="25,0,25,0"
+      Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Row 0: Header + Hyperlink side-by-side -->
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                   Text="App updates"
+                   FontSize="36"
+                   FontWeight="Light"
+                   Foreground="White"
+                   VerticalAlignment="Bottom"
+                   TextWrapping="Wrap"/>
+
+                        <HyperlinkButton Grid.Column="1"
+                         Content="See all"
+                         Foreground="{StaticResource AccentBrush}"
+                         FontFamily="Segoe UI"
+                         FontSize="15"
+                         FontWeight="SemiLight"
+                         Padding="0"
+                         Margin="16,0,16,6"
+                         VerticalAlignment="Bottom"
+                         Click="SeeAllUpdates_Click"/>
+                    </Grid>
+
+                    <GridView x:Name="HomeUpdatesGridView"
+          Grid.Row="1"
+          IsItemClickEnabled="True"
+          ItemClick="AppsGrid_ItemClick"
+          SelectionMode="None"
+          HorizontalAlignment="Left"
+          ScrollViewer.HorizontalScrollMode="Disabled"
+          ScrollViewer.VerticalScrollMode="Disabled">
+
+                        <GridView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <!-- 2 columns x 2 rows = 4 square tiles -->
+                                <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="3"/>
+                            </ItemsPanelTemplate>
+                        </GridView.ItemsPanel>
+
+                        <GridView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Width="125" Margin="0,0,16,16" Background="Transparent">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="125"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Square Icon Tile -->
+                                    <Grid Background="{StaticResource AccentBrush}">
+                                        <Image Source="{Binding ImagePath}"
+                           Stretch="UniformToFill"/>
+                                    </Grid>
+
+                                    <!-- Title & Update Info -->
+                                    <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                                        <TextBlock Text="{Binding Title}"
+                               Foreground="White"
+                               FontFamily="Segoe UI"
+                               FontSize="14"
+                               TextTrimming="CharacterEllipsis"
+                               MaxLines="1"/>
+                                        <TextBlock Text="Update available"
+                               Foreground="{StaticResource AccentBrush}"
+                               FontFamily="Segoe UI"
+                               FontSize="12"
+                               TextTrimming="CharacterEllipsis"
+                               MaxLines="1"
+                               Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding Version}"
+                               Foreground="#8E8E93"
+                               FontFamily="Segoe UI"
+                               FontSize="11"
+                               TextTrimming="CharacterEllipsis"
+                               MaxLines="1"
+                               Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                                <Setter Property="VerticalContentAlignment" Value="Top"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="GridViewItem">
+                                            <Border x:Name="Root"
+                                Background="{TemplateBinding Background}"
+                                BorderThickness="0"
+                                RenderTransformOrigin="0.5,0.5">
+                                                <Border.RenderTransform>
+                                                    <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                                </Border.RenderTransform>
+
+                                                <ContentPresenter />
+
+                                                <VisualStateManager.VisualStateGroups>
+                                                    <VisualStateGroup x:Name="CommonStates">
+                                                        <VisualState x:Name="Normal"/>
+                                                        <VisualState x:Name="PointerOver">
+                                                            <Storyboard>
+                                                                <DoubleAnimation Storyboard.TargetName="Root"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.85"
+                                                             Duration="0:0:0.1"/>
+                                                                <DoubleAnimation Storyboard.TargetName="Root"
+                                                             Storyboard.TargetProperty="(Border.RenderTransform).(ScaleTransform.ScaleX)"
+                                                             To="1.03"
+                                                             Duration="0:0:0.1"/>
+                                                                <DoubleAnimation Storyboard.TargetName="Root"
+                                                             Storyboard.TargetProperty="(Border.RenderTransform).(ScaleTransform.ScaleY)"
+                                                             To="1.03"
+                                                             Duration="0:0:0.1"/>
+                                                            </Storyboard>
+                                                        </VisualState>
+                                                        <VisualState x:Name="Pressed">
+                                                            <Storyboard>
+                                                                <DoubleAnimation Storyboard.TargetName="Root"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0.65"
+                                                             Duration="0:0:0.05"/>
+                                                            </Storyboard>
+                                                        </VisualState>
+                                                    </VisualStateGroup>
+                                                </VisualStateManager.VisualStateGroups>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </GridView.ItemContainerStyle>
+                    </GridView>
+                </Grid>
                 <!-- Welcome Section -->
                 <Grid Width="Auto" Margin="25,0,25,0">
                     <Grid.RowDefinitions>
@@ -134,33 +287,33 @@
 
                                     <!-- 2. App Metadata Stack -->
                                     <StackPanel Grid.Column="1" 
-                            VerticalAlignment="Center" 
-                            Margin="12,0,0,0">
+            VerticalAlignment="Center" 
+            Margin="12,0,0,0">
 
                                         <!-- Title -->
                                         <TextBlock Text="{Binding Title}"
-                               Foreground="White"
-                               FontFamily="Segoe UI"
-                               FontSize="15"
-                               FontWeight="Normal"
-                               TextTrimming="CharacterEllipsis"
-                               MaxLines="1"/>
+               Foreground="White"
+               FontFamily="Segoe UI"
+               FontSize="15"
+               FontWeight="Normal"
+               TextTrimming="CharacterEllipsis"
+               MaxLines="1"/>
 
-                                        <!-- Status / Price (e.g. Free) -->
-                                        <TextBlock Text="Free"
-                               Foreground="#C8C8C8"
-                               FontFamily="Segoe UI"
-                               FontSize="12"
-                               Margin="0,2,0,0"
-                               TextTrimming="CharacterEllipsis"/>
+                                        <!-- Rating & Review Count -->
+                                        <TextBlock Text="{Binding RatingSummaryText}"
+               Foreground="{StaticResource AccentBrush}"
+               FontFamily="Segoe UI"
+               FontSize="12"
+               Margin="0,2,0,0"
+               TextTrimming="CharacterEllipsis"/>
 
                                         <!-- Category / Subtitle -->
                                         <TextBlock Text="{Binding Category}"
-                               Foreground="#8E8E93"
-                               FontFamily="Segoe UI"
-                               FontSize="11"
-                               Margin="0,1,0,0"
-                               TextTrimming="CharacterEllipsis"/>
+               Foreground="#8E8E93"
+               FontFamily="Segoe UI"
+               FontSize="11"
+               Margin="0,1,0,0"
+               TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
@@ -224,6 +377,7 @@
                         </GridView.ItemContainerStyle>
                     </GridView>
                 </Grid>
+                
                 <!-- Welcome Section -->
                 <Grid Width="Auto" Margin="25,0,25,0">
                     <Grid.RowDefinitions>
@@ -316,6 +470,12 @@
                 
             </StackPanel>
         </ScrollViewer>
+        <!-- 1. FooterArt in the bottom (*) row, behind the ScrollViewer -->
+        <controls:HolidayFooterArt Grid.Row="1"
+                               x:Name="FooterArt"
+                               VerticalAlignment="Bottom"
+                               HorizontalAlignment="Stretch"
+                               IsHitTestVisible="False" />
 
     </Grid>
     <Page.BottomAppBar>

@@ -7,28 +7,49 @@ namespace NeonStore.Helper
     public static class ProtocolRegistrar
     {
         private const string Scheme = "neonstore-helper";
+        private const string BaseKeyPath = @"Software\Classes\" + Scheme;
 
-        public static void EnsureRegistered()
+        public static bool IsRegistered()
         {
             try
             {
-                string exePath = Assembly.GetExecutingAssembly().Location;
-
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + Scheme))
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(BaseKeyPath))
                 {
-                    key.SetValue("", "URL:NeonStore Helper Protocol");
-                    key.SetValue("URL Protocol", "");
+                    if (key == null) return false;
 
-                    using (RegistryKey commandKey = key.CreateSubKey(@"shell\open\command"))
+                    using (RegistryKey commandKey = key.OpenSubKey(@"shell\open\command"))
                     {
-                        commandKey.SetValue("", string.Format("\"{0}\" \"%1\"", exePath));
+                        if (commandKey == null) return false;
+                        string cmd = commandKey.GetValue("") as string;
+                        return !string.IsNullOrWhiteSpace(cmd);
                     }
                 }
             }
-            catch (Exception ex)
+            catch
             {
-                Console.WriteLine("Failed to register protocol: " + ex.Message);
+                return false;
             }
+        }
+
+        public static void EnsureRegistered()
+        {
+            string exePath = Assembly.GetExecutingAssembly().Location;
+
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(BaseKeyPath))
+            {
+                key.SetValue("", "URL:NeonStore Helper Protocol");
+                key.SetValue("URL Protocol", "");
+
+                using (RegistryKey commandKey = key.CreateSubKey(@"shell\open\command"))
+                {
+                    commandKey.SetValue("", string.Format("\"{0}\" \"%1\"", exePath));
+                }
+            }
+        }
+
+        public static void Unregister()
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(BaseKeyPath, throwOnMissingSubKey: false);
         }
     }
 }

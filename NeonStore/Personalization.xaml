@@ -29,7 +29,9 @@
             <ToggleSwitch x:Name="ReduceMotionToggle"
               Header="Reduce motion"
               Toggled="ReduceMotionToggle_Toggled"/>
-
+            <ToggleSwitch x:Name="HolidayThemesToggle"
+              Header="Holiday themes"
+              Toggled="HolidayThemesToggle_Toggled"/>
             <StackPanel Margin="0,0,0,16">
                 <TextBlock Text="Accent color*"
                Style="{StaticResource BodyTextBlockStyle}"

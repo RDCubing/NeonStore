@@ -5,7 +5,7 @@
     xmlns:local="using:NeonStore"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d">
+    mc:Ignorable="d" xmlns:controls="using:NeonStore.Controls">
 
     <Page.Resources>
 
@@ -118,6 +118,12 @@
             </StackPanel>
 
         </ScrollViewer>
+        <!-- 1. FooterArt in the bottom (*) row, behind the ScrollViewer -->
+        <controls:HolidayFooterArt Grid.Row="1"
+                               x:Name="FooterArt"
+                               VerticalAlignment="Bottom"
+                               HorizontalAlignment="Stretch"
+                               IsHitTestVisible="False" />
 
     </Grid>
 </Page>

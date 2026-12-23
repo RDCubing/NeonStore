@@ -221,7 +221,7 @@ namespace NeonStore
             }
         }
 
-        private void LoadAppDetails(AppItem app)
+        private async void LoadAppDetails(AppItem app)
         {
             if (app == null) return;
 
@@ -230,7 +230,11 @@ namespace NeonStore
             AppNameText.Text = app.Title ?? "Unknown App";
             AppCategoryText.Text = !string.IsNullOrEmpty(app.Category) ? app.Category : "Apps";
             AppPriceText.Text = "Free";
-            AppRatingCountText.Text = app.TopApp == "Yes" ? "Top App" : "Featured";
+
+            // Show immediately if already populated
+            AppRatingCountText.Text = app.ReviewCount > 0
+                ? string.Format("{0:0.0} ({1})", app.AverageRating, app.ReviewCount)
+                : (app.TopApp == "Yes" ? "Top App" : "No reviews");
 
             if (!string.IsNullOrEmpty(app.ImagePath))
             {
@@ -243,6 +247,17 @@ namespace NeonStore
             {
                 try { BillboardImage.Source = new BitmapImage(new Uri(billboardUri)); }
                 catch { BillboardImage.Source = null; }
+            }
+
+            // Fetch & update live if not cached yet
+            var summary = await ReviewService.GetReviewSummaryAsync(app.Id);
+            if (currentBillboardApp == app)
+            {
+                app.ReviewCount = summary.Count;
+                app.AverageRating = summary.AverageRating;
+                AppRatingCountText.Text = summary.Count > 0
+                    ? string.Format("{0:0.0} ({1})", summary.AverageRating, summary.Count)
+                    : (app.TopApp == "Yes" ? "Top App" : "No reviews");
             }
         }
 

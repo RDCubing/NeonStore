@@ -41,6 +41,9 @@ namespace NeonStore
         private ObservableDictionary defaultViewModel = new ObservableDictionary();
         // 1. Add a page-level field to track the user's existing review
         private Review myExistingReview = null;
+        private InstalledAppStatus _appStatus;
+        private string _pendingActionOverride = null;
+        private bool _lastHelperStarted = false;
 
         /// <summary>
         /// This can be changed to a strongly typed view model.
@@ -112,7 +115,7 @@ namespace NeonStore
         /// 
         private DataTransferManager dataTransferManager;
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             navigationHelper.OnNavigatedTo(e);
             var app = e.Parameter as AppItem;
@@ -127,8 +130,137 @@ namespace NeonStore
 
             LoadReviews();
             UpdateReviewUI();
+            LoadOtherAppsRatings();
 
             PrivacyNoteText.Visibility = Visibility.Visible;
+
+            await RefreshInstallStateAsync();
+        }
+
+        private async Task RefreshInstallStateAsync()
+        {
+            var app = this.DataContext as AppItem;
+            if (app == null)
+                return;
+
+            await PackageLookupService.RefreshInventoryAsync(force: false);
+            _appStatus = PackageLookupService.GetAppStatus(app);
+
+            switch (_appStatus.State)
+            {
+                case AppInstallState.UpdateAvailable:
+                    if (InstantDownloadBtn != null) InstantDownloadBtn.Content = "Update";
+                    if (DownloadBar != null) DownloadBar.Label = "Update";
+                    DownloadProgressPanel.Visibility = Visibility.Visible;
+                    DownloadProgressBar.Visibility = Visibility.Collapsed;
+                    DownloadStatusText.Text = string.Format(
+                        "Update available (Installed: v{0} → Store: v{1})",
+                        _appStatus.InstalledVersionText,
+                        app.Version);
+                    break;
+
+                case AppInstallState.UpToDate:
+                    if (InstantDownloadBtn != null) InstantDownloadBtn.Content = "Reinstall";
+                    if (DownloadBar != null) DownloadBar.Label = "Reinstall";
+                    DownloadProgressPanel.Visibility = Visibility.Visible;
+                    DownloadProgressBar.Visibility = Visibility.Collapsed;
+                    DownloadStatusText.Text = string.Format(
+                        "Installed (v{0})",
+                        _appStatus.InstalledVersionText);
+                    break;
+
+                case AppInstallState.InstalledNewer:
+                    if (InstantDownloadBtn != null) InstantDownloadBtn.Content = "Reinstall";
+                    if (DownloadBar != null) DownloadBar.Label = "Reinstall";
+                    DownloadProgressPanel.Visibility = Visibility.Visible;
+                    DownloadProgressBar.Visibility = Visibility.Collapsed;
+                    DownloadStatusText.Text = string.Format(
+                        "Installed v{0} (Newer than Store v{1})",
+                        _appStatus.InstalledVersionText,
+                        app.Version);
+                    break;
+
+                case AppInstallState.NotInstalled:
+                default:
+                    if (InstantDownloadBtn != null) InstantDownloadBtn.Content = "Download";
+                    if (DownloadBar != null) DownloadBar.Label = "Download";
+                    DownloadProgressBar.Visibility = Visibility.Visible;
+                    DownloadProgressPanel.Visibility = Visibility.Collapsed;
+                    break;
+            }
+            bool isInstalled = _appStatus.State != AppInstallState.NotInstalled;
+            if (OpenBtn != null)
+                OpenBtn.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            if (UninstallItem != null)
+                UninstallItem.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            if (LaunchItem != null)
+                LaunchItem.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            if (ForceUpdateItem != null)
+                ForceUpdateItem.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            if (OpenBar != null) OpenBar.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            if (ForceUpdateBar != null) ForceUpdateBar.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
+            if (UninstallBar != null) UninstallBar.Visibility = isInstalled ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private async void Uninstall_Click(object sender, RoutedEventArgs e)
+        {
+            var project = this.DataContext as AppItem;
+            if (project == null || _appStatus == null || string.IsNullOrEmpty(_appStatus.InstalledPackageFullName))
+                return;
+
+            var confirm = new MessageDialog(
+                string.Format("Uninstall \"{0}\"?", project.Title),
+                "Uninstall App");
+            confirm.Commands.Add(new UICommand("Uninstall"));
+            confirm.Commands.Add(new UICommand("Cancel"));
+
+            var choice = await confirm.ShowAsync();
+            if (choice.Label != "Uninstall")
+                return;
+
+            SetDownloadButtonsEnabled(false);
+            DownloadProgressRing.Visibility = Visibility.Visible;
+            DownloadProgressRing.IsActive = true;
+            DownloadProgressPanel.Visibility = Visibility.Visible;
+            DownloadProgressBar.Visibility = Visibility.Visible;
+            DownloadProgressBar.Value = 0;
+            DownloadStatusText.Text = "Starting uninstall...";
+
+            try
+            {
+                StorageFolder pictures = KnownFolders.PicturesLibrary;
+                StorageFolder neonStoreFolder = await pictures.CreateFolderAsync(
+                    "NeonStore",
+                    CreationCollisionOption.OpenIfExists);
+
+                string taskId = Guid.NewGuid().ToString("N");
+                string uriString = string.Format(
+                    "neonstore-helper://uninstall?pkg={0}&taskId={1}",
+                    Uri.EscapeDataString(_appStatus.InstalledPackageFullName),
+                    Uri.EscapeDataString(taskId));
+
+                var fallbackUri = new Uri(uriString);
+                string extra = string.Format("\"pkg\":\"{0}\"", HelperBridge.EscapeJson(_appStatus.InstalledPackageFullName));
+                await HelperBridge.DispatchAsync(neonStoreFolder, "uninstall", taskId, fallbackUri, extra, wakeIfMissing: true);
+
+                bool ok = await MonitorSideloadProgressAsync(neonStoreFolder, taskId);
+                if (ok)
+                {
+                    PackageLookupService.InvalidateCache();
+                    await RefreshInstallStateAsync();
+                    PackageLookupService.SyncBadge(NeonStoreService.NeonStore);
+                }
+            }
+            catch (Exception ex)
+            {
+                await new MessageDialog(ex.Message, "Uninstall Error").ShowAsync();
+            }
+            finally
+            {
+                DownloadProgressRing.IsActive = false;
+                DownloadProgressRing.Visibility = Visibility.Collapsed;
+                SetDownloadButtonsEnabled(true);
+            }
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -309,15 +441,6 @@ namespace NeonStore
                 {
                     await Windows.System.Launcher.LaunchFileAsync(file);
                 }
-
-                DownloadHistoryService.Instance.Add(new DownloadItem
-                {
-                    Title = project.Title,
-                    FileName = file.Name,
-                    DownloadUrl = project.DownloadUrl,
-                    ImagePath = project.ImagePath,
-                    DownloadedAt = DateTime.Now
-                });
             }
             catch (Exception ex)
             {
@@ -341,12 +464,46 @@ namespace NeonStore
 
         private async void InstantDownload_Click(object sender, RoutedEventArgs e)
         {
+            await RunSideloadAsync();
+        }
+
+        private async void RefreshStatus_Click(object sender, RoutedEventArgs e)
+        {
+            SetDownloadButtonsEnabled(false);
+            DownloadProgressRing.Visibility = Visibility.Visible;
+            DownloadProgressRing.IsActive = true;
+            DownloadProgressPanel.Visibility = Visibility.Visible;
+            DownloadProgressBar.Visibility = Visibility.Collapsed;
+            DownloadStatusText.Text = "Refreshing install status...";
+
+            try
+            {
+                PackageLookupService.InvalidateCache();
+                await RefreshInstallStateAsync();
+                PackageLookupService.SyncBadge(NeonStoreService.NeonStore);
+            }
+            finally
+            {
+                DownloadProgressRing.IsActive = false;
+                DownloadProgressRing.Visibility = Visibility.Collapsed;
+                SetDownloadButtonsEnabled(true);
+            }
+        }
+
+        private async void ForceUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            await RunSideloadAsync("force", forceRedownloadOverride: true);
+        }
+
+        private async Task RunSideloadAsync(string actionOverride = null, bool forceRedownloadOverride = false)
+        {
             SetDownloadButtonsEnabled(false);
 
             PrivacyNoteText.Visibility = Visibility.Collapsed;
             DownloadProgressRing.Visibility = Visibility.Visible;
             DownloadProgressRing.IsActive = true;
             DownloadProgressPanel.Visibility = Visibility.Visible;
+            DownloadProgressBar.Visibility = Visibility.Visible;
             DownloadProgressBar.Value = 0;
             DownloadStatusText.Text = "Checking local files...";
 
@@ -355,6 +512,29 @@ namespace NeonStore
                 var project = this.DataContext as AppItem;
                 if (project?.DownloadUrl == null)
                     return;
+
+                string helperAction = "install";
+                bool forceRedownload = forceRedownloadOverride;
+
+                if (!string.IsNullOrEmpty(actionOverride))
+                {
+                    helperAction = actionOverride;
+                    forceRedownload = true;
+                }
+                else if (_appStatus != null)
+                {
+                    if (_appStatus.State == AppInstallState.UpdateAvailable)
+                    {
+                        helperAction = "update";
+                        forceRedownload = true;
+                    }
+                    else if (_appStatus.State == AppInstallState.UpToDate ||
+                             _appStatus.State == AppInstallState.InstalledNewer)
+                    {
+                        helperAction = "install";
+                        forceRedownload = true;
+                    }
+                }
 
                 var uri = new Uri(project.DownloadUrl);
 
@@ -371,7 +551,7 @@ namespace NeonStore
                 IStorageItem existingItem = await neonStoreFolder.TryGetItemAsync(fileName);
                 bool alreadyDownloaded = false;
 
-                if (existingItem is StorageFile)
+                if (!forceRedownload && existingItem is StorageFile)
                 {
                     file = (StorageFile)existingItem;
                     var basicProps = await file.GetBasicPropertiesAsync();
@@ -390,17 +570,17 @@ namespace NeonStore
 
                     file = await neonStoreFolder.CreateFileAsync(
                         fileName,
-                        CreationCollisionOption.OpenIfExists);
+                        forceRedownload ? CreationCollisionOption.ReplaceExisting : CreationCollisionOption.OpenIfExists);
 
                     bool toast =
-    (bool?)ApplicationData.Current.LocalSettings.Values["Toast"] ?? true;
+                        (bool?)ApplicationData.Current.LocalSettings.Values["Toast"] ?? true;
 
                     if (toast)
                     {
                         ToastService.Show(
-                        "Download started",
-                        project.Title,
-                        project.ImagePath);
+                            "Download started",
+                            project.Title,
+                            project.ImagePath);
                     }
 
                     var client = new Windows.Web.Http.HttpClient();
@@ -468,9 +648,9 @@ namespace NeonStore
                     if (toast)
                     {
                         ToastService.Show(
-                        "Download complete",
-                        project.Title,
-                        project.ImagePath);
+                            "Download complete",
+                            project.Title,
+                            project.ImagePath);
                     }
                 }
 
@@ -492,6 +672,22 @@ namespace NeonStore
                     return;
                 }
 
+                var certInfo = await CertificateCheckHelper.InspectPackageAsync(file, project);
+                DownloadStatusText.Text = certInfo.StatusSummary;
+
+                bool strictCertPrompt =
+                    (bool?)ApplicationData.Current.LocalSettings.Values["StrictCertCheck"] ?? false;
+
+                if (strictCertPrompt)
+                {
+                    bool proceed = await CertificateCheckHelper.ConfirmSideloadInspectionAsync(certInfo, helperAction);
+                    if (!proceed)
+                    {
+                        DownloadStatusText.Text = "Sideload cancelled after signing check.";
+                        return;
+                    }
+                }
+
                 string taskId = Guid.NewGuid().ToString("N");
                 DownloadStatusText.Text = "Connecting to helper...";
 
@@ -508,28 +704,42 @@ namespace NeonStore
                 catch { }
 
                 string uriString = string.Format(
-                    "neonstore-helper://install?path={0}&taskId={1}",
+                    "neonstore-helper://{0}?path={1}&taskId={2}",
+                    helperAction,
                     Uri.EscapeDataString(file.Path),
                     Uri.EscapeDataString(taskId));
 
-                await Windows.System.Launcher.LaunchUriAsync(new Uri(uriString));
+                var fallbackUri = new Uri(uriString);
+                string extra = string.Format(
+                    "\"path\":\"{0}\",\"force\":\"{1}\"",
+                    HelperBridge.EscapeJson(file.Path),
+                    helperAction == "force" ? "true" : "false");
+                await HelperBridge.DispatchAsync(neonStoreFolder, helperAction, taskId, fallbackUri, extra, wakeIfMissing: true);
 
                 bool helperResponded = await MonitorSideloadProgressAsync(neonStoreFolder, taskId);
 
                 if (helperResponded)
                 {
+                    PackageLookupService.InvalidateCache();
+                    await RefreshInstallStateAsync();
+                    PackageLookupService.SyncBadge(NeonStoreService.NeonStore);
                     bool toast =
-    (bool?)ApplicationData.Current.LocalSettings.Values["Toast"] ?? true;
+                        (bool?)ApplicationData.Current.LocalSettings.Values["Toast"] ?? true;
 
                     if (toast)
                     {
                         ToastService.Show(
-                        "App installed successfully",
-                        project.Title,
-                        project.ImagePath);
+                            helperAction == "install" ? "App installed successfully" : "App updated successfully",
+                            project.Title,
+                            project.ImagePath);
                     }
                 }
-                else
+                else if (_lastHelperStarted &&
+                         CertificateCheckHelper.IsCertificateDeploymentError(0, DownloadStatusText.Text))
+                {
+                    await CertificateCheckHelper.ShowInstallCertificateDialogAsync(file, project.Publisher);
+                }
+                else if (!_lastHelperStarted)
                 {
                     var setupDialog = new Windows.UI.Popups.MessageDialog(
                         "NeonStore Helper is not active or hasn't been set up yet.\n\n" +
@@ -545,15 +755,6 @@ namespace NeonStore
                     await setupDialog.ShowAsync();
                 }
 
-                DownloadHistoryService.Instance.Add(
-                    new DownloadItem
-                    {
-                        Title = project.Title,
-                        FileName = file.Name,
-                        DownloadUrl = project.DownloadUrl,
-                        ImagePath = project.ImagePath,
-                        DownloadedAt = DateTime.Now
-                    });
             }
             catch (Exception ex)
             {
@@ -563,8 +764,10 @@ namespace NeonStore
             {
                 DownloadProgressRing.IsActive = false;
                 DownloadProgressRing.Visibility = Visibility.Collapsed;
-                DownloadStatusText.Text = "Ready";
-
+                if (_appStatus == null || _appStatus.State == AppInstallState.NotInstalled)
+                {
+                    DownloadStatusText.Text = "Ready";
+                }
                 SetDownloadButtonsEnabled(true);
             }
         }
@@ -706,16 +909,6 @@ namespace NeonStore
 
                 // --- DIRECT LAUNCH WITH SYSTEM SHELL ---
                 await Windows.System.Launcher.LaunchFileAsync(file);
-
-                DownloadHistoryService.Instance.Add(
-                    new DownloadItem
-                    {
-                        Title = project.Title,
-                        FileName = file.Name,
-                        DownloadUrl = project.DownloadUrl,
-                        ImagePath = project.ImagePath,
-                        DownloadedAt = DateTime.Now
-                    });
             }
             catch (Exception ex)
             {
@@ -738,7 +931,7 @@ namespace NeonStore
             int timeoutSeconds = 60;
             int handshakeTimeoutSeconds = 6;
             DateTime startTime = DateTime.Now;
-
+            _lastHelperStarted = false;
             while (!finished)
             {
                 await System.Threading.Tasks.Task.Delay(300);
@@ -765,6 +958,7 @@ namespace NeonStore
                     if (statusFile != null)
                     {
                         helperStarted = true;
+                        _lastHelperStarted = true;
                         string content = await FileIO.ReadTextAsync(statusFile);
 
                         if (!string.IsNullOrWhiteSpace(content))
@@ -1253,14 +1447,94 @@ namespace NeonStore
         private void SetDownloadButtonsEnabled(bool isEnabled)
         {
             // Regular Buttons / Flyout items
+            if (OpenBtn != null) OpenBtn.IsEnabled = isEnabled;
             if (InstantDownloadBtn != null) InstantDownloadBtn.IsEnabled = isEnabled;
             if (DownloadOld != null) DownloadOld.IsEnabled = isEnabled;
             if (SaveAs != null) SaveAs.IsEnabled = isEnabled;
-
+            if (ForceUpdateItem != null) ForceUpdateItem.IsEnabled = isEnabled;
+            if (LaunchItem != null) LaunchItem.IsEnabled = isEnabled;
+            if (RefreshStatusItem != null) RefreshStatusItem.IsEnabled = isEnabled;
+            if (UninstallItem != null) UninstallItem.IsEnabled = isEnabled;
             // Bottom AppBar Buttons
             if (DownloadBar != null) DownloadBar.IsEnabled = isEnabled;
             if (DownloadOldBar != null) DownloadOldBar.IsEnabled = isEnabled;
             if (OpenProjectBar != null) OpenProjectBar.IsEnabled = isEnabled;
+            if (OpenBar != null) OpenBar.IsEnabled = isEnabled;
+            if (ForceUpdateBar != null) ForceUpdateBar.IsEnabled = isEnabled;
+            if (UninstallBar != null) UninstallBar.IsEnabled = isEnabled;
+            if (RefreshStatusBar != null) RefreshStatusBar.IsEnabled = isEnabled;
+        }
+
+        private async void Launch_Click(object sender, RoutedEventArgs e)
+        {
+            if (_appStatus == null || string.IsNullOrWhiteSpace(_appStatus.InstalledPackageFullName))
+                return;
+
+            string familyName = TryGetFamilyNameFromFullName(_appStatus.InstalledPackageFullName);
+            if (string.IsNullOrWhiteSpace(familyName))
+                return;
+
+            SetDownloadButtonsEnabled(false);
+            DownloadProgressPanel.Visibility = Visibility.Visible;
+            DownloadProgressBar.Visibility = Visibility.Collapsed;
+            DownloadStatusText.Text = "Launching app...";
+
+            bool ok = false;
+
+            try
+            {
+                string taskId = Guid.NewGuid().ToString("N");
+                string uriString = string.Format(
+                    "neonstore-helper://launch?family={0}&taskId={1}",
+                    Uri.EscapeDataString(familyName),
+                    Uri.EscapeDataString(taskId));
+
+                StorageFolder pictures = KnownFolders.PicturesLibrary;
+                StorageFolder neonStoreFolder = await pictures.CreateFolderAsync(
+                    "NeonStore",
+                    CreationCollisionOption.OpenIfExists);
+
+                var fallbackUri = new Uri(uriString);
+                string extra = string.Format("\"family\":\"{0}\"", HelperBridge.EscapeJson(familyName));
+                await HelperBridge.DispatchAsync(neonStoreFolder, "launch", taskId, fallbackUri, extra, wakeIfMissing: true);
+
+                ok = await MonitorSideloadProgressAsync(neonStoreFolder, taskId);
+
+                if (!ok)
+                {
+                    string reason = string.IsNullOrWhiteSpace(DownloadStatusText.Text)
+                        ? "Helper did not confirm app launch."
+                        : DownloadStatusText.Text;
+
+                    await new MessageDialog(reason, "Launch Failed").ShowAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                await new MessageDialog(ex.Message, "Launch Error").ShowAsync();
+            }
+            finally
+            {
+                SetDownloadButtonsEnabled(true);
+                await RefreshInstallStateAsync();
+            }
+        }
+
+        private static string TryGetFamilyNameFromFullName(string fullName)
+        {
+            if (string.IsNullOrWhiteSpace(fullName))
+                return null;
+
+            string[] parts = fullName.Split('_');
+            if (parts.Length >= 5)
+            {
+                string name = parts[0];
+                string publisherId = parts[parts.Length - 1];
+                if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(publisherId))
+                    return name + "_" + publisherId;
+            }
+
+            return null;
         }
 
         private async void OpenInBrowser_Click(object sender, RoutedEventArgs e)
@@ -1284,6 +1558,15 @@ namespace NeonStore
         private void AppBarButton_Click(object sender, RoutedEventArgs e)
         {
 
+        }
+        private async void LoadOtherAppsRatings()
+        {
+            var items = OtherApp.OtherApps
+                .Where(a => a.Title != AppState.SelectedApp?.Title)
+                .Take(5)
+                .ToList();
+
+            await ReviewService.PopulateAppRatingsAsync(items, forceRefresh: false);
         }
 
         private void Page_Loaded(object sender, RoutedEventArgs e)

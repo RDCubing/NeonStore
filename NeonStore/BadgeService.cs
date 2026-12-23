@@ -1,8 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Diagnostics;
 using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 
@@ -12,26 +9,54 @@ namespace NeonStore
     {
         public static void UpdateCount(int count)
         {
-            var badgeXml = BadgeUpdateManager.GetTemplateContent(
-                BadgeTemplateType.BadgeNumber);
+            if (count <= 0)
+            {
+                Clear();
+                return;
+            }
 
-            var badgeElement =
-                (XmlElement)badgeXml.SelectSingleNode("/badge");
+            try
+            {
+                var badgeXml = BadgeUpdateManager.GetTemplateContent(
+                    BadgeTemplateType.BadgeNumber);
 
-            badgeElement.SetAttribute("value", count.ToString());
+                var badgeElement =
+                    (XmlElement)badgeXml.SelectSingleNode("/badge");
 
-            var badge = new BadgeNotification(badgeXml);
+                if (badgeElement != null)
+                {
+                    badgeElement.SetAttribute("value", count.ToString());
+                }
 
-            BadgeUpdateManager
-                .CreateBadgeUpdaterForApplication()
-                .Update(badge);
+                var badge = new BadgeNotification(badgeXml);
+
+                BadgeUpdateManager
+                    .CreateBadgeUpdaterForApplication()
+                    .Update(badge);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("BadgeService.UpdateCount ERROR: " + ex.Message);
+            }
         }
 
         public static void Clear()
         {
-            BadgeUpdateManager
-                .CreateBadgeUpdaterForApplication()
-                .Clear();
+            try
+            {
+                BadgeUpdateManager
+                    .CreateBadgeUpdaterForApplication()
+                    .Clear();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("BadgeService.Clear ERROR: " + ex.Message);
+            }
+        }
+
+        public static void SyncUpdateCount(int count)
+        {
+            UpdateCount(count);
         }
     }
 }

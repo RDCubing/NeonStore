@@ -9,7 +9,8 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    Loaded="Page_Loaded">
+    Loaded="Page_Loaded"
+    xmlns:controls="using:NeonStore.Controls">
 
     <Page.Resources>
         <x:String x:Key="AppName">All Apps</x:String>
@@ -137,14 +138,25 @@
                                                Margin="0,2,0,0"
                                                TextTrimming="CharacterEllipsis"/>
 
-                                    <!-- Publisher -->
-                                    <TextBlock Text="{Binding Publisher}"
-                                               FontFamily="Segoe UI"
-                                               FontSize="11"
-                                               FontWeight="Normal"
-                                               Foreground="#8E8E93"
-                                               Margin="0,1,0,0"
-                                               TextTrimming="CharacterEllipsis"/>
+                                    <!-- Publisher & Rating -->
+                                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                        <TextBlock Text="{Binding Publisher}"
+               FontFamily="Segoe UI"
+               FontSize="11"
+               FontWeight="Normal"
+               Foreground="#8E8E93"
+               TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text=" • "
+               FontFamily="Segoe UI"
+               FontSize="11"
+               Foreground="#666666"/>
+                                        <TextBlock Text="{Binding RatingSummaryText}"
+               FontFamily="Segoe UI"
+               FontSize="11"
+               FontWeight="Normal"
+               Foreground="{StaticResource AccentBrush}"
+               TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
 
                                     <!-- Description with Ellipsis -->
                                     <TextBlock Text="{Binding Description}"
@@ -218,6 +230,12 @@
                 </GridView>
             </ScrollViewer>
         </Grid>
+        <!-- 1. FooterArt in the bottom (*) row, behind the ScrollViewer -->
+        <controls:HolidayFooterArt Grid.Row="1"
+                               x:Name="FooterArt"
+                               VerticalAlignment="Bottom"
+                               HorizontalAlignment="Stretch"
+                               IsHitTestVisible="False" />
     </Grid>
 
     <Page.BottomAppBar>
@@ -271,6 +289,7 @@
                                         <ComboBoxItem Content="Title (A - Z)" Tag="AlphaAsc"/>
                                         <ComboBoxItem Content="Title (Z - A)" Tag="AlphaDesc"/>
                                         <ComboBoxItem Content="Top Apps First" Tag="TopApps"/>
+                                        <ComboBoxItem Content="Highest Rated" Tag="RatingDesc"/>
                                     </ComboBox>
 
                                     <!-- 2. Category ComboBox -->

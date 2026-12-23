@@ -8,6 +8,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
 using Windows.Storage;
+using Windows.UI.Popups;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -32,6 +33,7 @@ namespace NeonStore
         private string _selectedPublisher = "All";
         private string _currentSearchQuery = string.Empty;
         private bool _isInitializingFilters = false;
+        private bool _isRedirectingToError = false;
         private string _initialPublisherFilter = null;
         private string _initialCategoryFilter = null;
 
@@ -85,6 +87,7 @@ namespace NeonStore
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
+            _isRedirectingToError = false;
             navigationHelper.OnNavigatedTo(e);
         }
 
@@ -95,9 +98,45 @@ namespace NeonStore
 
         #endregion
 
-        private void Page_Loaded(object sender, RoutedEventArgs e)
+        private async void Page_Loaded(object sender, RoutedEventArgs e)
         {
+            if (_isRedirectingToError)
+                return;
+
             ProjectsGrid.ItemsSource = DisplayedApps;
+
+            bool catalogLoaded = NavigationErrorHelper.HasLiveCatalog();
+            Exception lastError = null;
+
+            if (!catalogLoaded)
+            {
+                try
+                {
+                    await NeonStoreService.LoadAsync();
+                    catalogLoaded = NavigationErrorHelper.HasLiveCatalog();
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    System.Diagnostics.Debug.WriteLine("Apps Page_Loaded LoadAsync ERROR: " + ex.Message);
+                }
+            }
+
+            if (!catalogLoaded && (!NavigationErrorHelper.HasConnectionProfile() || lastError != null))
+            {
+                string message = lastError != null
+                    ? NavigationErrorHelper.GetMessageForException(lastError, isLoadContext: true)
+                    : NavigationErrorHelper.DefaultOfflineMessage;
+
+                _isRedirectingToError = NavigationErrorHelper.TryNavigateToError(
+                    Frame,
+                    message,
+                    lastError != null ? lastError.HResult : unchecked((int)0x80072EE7),
+                    typeof(Apps),
+                    null,
+                    clearBackStackOnRetry: false);
+                return;
+            }
 
             InitializeFilterSubmenus();
 
@@ -140,6 +179,7 @@ namespace NeonStore
             }
 
             ApplyFilterAndSort();
+            var _ = ReviewService.PopulateAppRatingsAsync(NeonStoreService.NeonStore, forceRefresh: false);
 
             bool reduceMotion = (bool?)ApplicationData.Current.LocalSettings.Values["ReduceMotion"] ?? false;
 
@@ -162,15 +202,37 @@ namespace NeonStore
             {
                 System.Diagnostics.Debug.WriteLine("NeonStore: Manual refresh triggered");
                 await NeonStoreService.LoadAsync();
-
+                PackageLookupService.SyncBadge(NeonStoreService.NeonStore);
                 InitializeFilterSubmenus();
                 ApplyFilterAndSort();
+                var _ = ReviewService.PopulateAppRatingsAsync(NeonStoreService.NeonStore, forceRefresh: true);
 
                 System.Diagnostics.Debug.WriteLine("NeonStore: Refresh complete ✔");
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("Refresh ERROR: " + ex.Message);
+
+                if (!NavigationErrorHelper.HasLiveCatalog())
+                {
+                    _isRedirectingToError = NavigationErrorHelper.TryNavigateToError(
+                        Frame,
+                        NavigationErrorHelper.GetMessageForException(ex, isLoadContext: false),
+                        ex.HResult,
+                        typeof(Apps),
+                        null,
+                        clearBackStackOnRetry: false);
+                }
+                else
+                {
+                    try
+                    {
+                        await new MessageDialog(
+                            "Couldn't refresh the catalog right now. Showing cached items.",
+                            "Refresh Failed").ShowAsync();
+                    }
+                    catch { }
+                }
             }
             finally
             {
@@ -347,14 +409,18 @@ namespace NeonStore
                 case "TopApps":
                     query = query.OrderByDescending(a => a.TopApp == "Yes").ThenBy(a => a.Title);
                     break;
+                case "RatingDesc":
+                    query = query
+                        .OrderByDescending(a => a.AverageRating)
+                        .ThenByDescending(a => a.ReviewCount)
+                        .ThenBy(a => a.Title);
+                    break;
                 case "Featured":
                 default:
                     query = query.OrderByDescending(a => a.TopApp == "Yes");
                     break;
             }
 
-            // 5. Update the UI bound collection
-            var list = query.ToList();
             // 5. Update the UI bound collection
             DisplayedApps.Clear();
             foreach (var item in query)

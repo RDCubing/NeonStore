@@ -14,16 +14,14 @@ using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Navigation;
 using System.Collections.ObjectModel;
 using Windows.Storage;
-
-// The Blank Page item template is documented at http://go.microsoft.com/fwlink/?LinkId=234238
+using Windows.UI.Popups;
 
 namespace NeonStore
 {
-    /// <summary>
-    /// An empty page that can be used on its own or navigated to within a Frame.
-    /// </summary>
     public sealed partial class MainPage : Page
     {
+        private bool _isRedirectingToError = false;
+
         public MainPage()
         {
             this.InitializeComponent();
@@ -35,15 +33,29 @@ namespace NeonStore
             TitleText.Text = text;
         }
 
-        private void Page_Loaded(object sender, RoutedEventArgs e)
+        protected override void OnNavigatedTo(NavigationEventArgs e)
         {
+            base.OnNavigatedTo(e);
+            _isRedirectingToError = false;
+
+            if (!NavigationErrorHelper.HasConnectionProfile() && !NavigationErrorHelper.HasLiveCatalog())
+            {
+                NavigateToErrorPage(NavigationErrorHelper.DefaultOfflineMessage);
+            }
+        }
+
+        private async void Page_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (_isRedirectingToError)
+                return;
+
             bool useStore =
                 (bool?)ApplicationData.Current.LocalSettings.Values["UseStoreHeader"] ?? false;
 
             SetHeaderText(useStore ? "Store" : "NeonStore");
 
             bool reduceMotion =
-    (bool?)ApplicationData.Current.LocalSettings.Values["ReduceMotion"] ?? false;
+                (bool?)ApplicationData.Current.LocalSettings.Values["ReduceMotion"] ?? false;
 
             if (!reduceMotion)
             {
@@ -53,8 +65,81 @@ namespace NeonStore
             {
                 MainPanelTransform.X = 0;
             }
+
+            bool catalogLoaded = NavigationErrorHelper.HasLiveCatalog();
+            Exception lastError = null;
+
+            if (!catalogLoaded)
+            {
+                try
+                {
+                    await NeonStoreService.LoadAsync();
+                    catalogLoaded = NavigationErrorHelper.HasLiveCatalog();
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    System.Diagnostics.Debug.WriteLine("Page_Loaded LoadAsync ERROR: " + ex.Message);
+                }
+            }
+
+            if (!catalogLoaded && (!NavigationErrorHelper.HasConnectionProfile() || lastError != null))
+            {
+                string message = lastError != null
+                    ? NavigationErrorHelper.GetMessageForException(lastError, isLoadContext: true)
+                    : NavigationErrorHelper.DefaultOfflineMessage;
+
+                NavigateToErrorPage(
+                    message,
+                    lastError != null ? lastError.HResult : unchecked((int)0x80072EE7));
+                return;
+            }
+
+            await LoadHomeAppUpdatesAsync(forceRefresh: false);
+
+            var allApps = (NeonStoreService.NeonStore ?? Enumerable.Empty<AppItem>())
+                .Concat(TopApp.TopApps ?? Enumerable.Empty<AppItem>());
+            var _ = ReviewService.PopulateAppRatingsAsync(allApps, forceRefresh: false);
         }
 
+        private async System.Threading.Tasks.Task LoadHomeAppUpdatesAsync(bool forceRefresh)
+        {
+            try
+            {
+                await PackageLookupService.RefreshInventoryAsync(forceRefresh);
+                PackageLookupService.SyncBadge(NeonStoreService.NeonStore);
+                var updates = new List<AppItem>();
+                if (NeonStoreService.NeonStore != null)
+                {
+                    foreach (var app in NeonStoreService.NeonStore)
+                    {
+                        var status = PackageLookupService.GetAppStatus(app);
+                        if (status != null && status.State == AppInstallState.UpdateAvailable)
+                        {
+                            updates.Add(app);
+                            if (updates.Count >= 6)
+                                break;
+                        }
+                    }
+                }
+
+                if (updates.Count > 0)
+                {
+                    HomeUpdatesGridView.ItemsSource = updates;
+                    HomeUpdatesSection.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    HomeUpdatesGridView.ItemsSource = null;
+                    HomeUpdatesSection.Visibility = Visibility.Collapsed;
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("HomeUpdates ERROR: " + ex.Message);
+                HomeUpdatesSection.Visibility = Visibility.Collapsed;
+            }
+        }
 
         public TextBlock TitleTextControl => TitleText;
 
@@ -147,7 +232,7 @@ namespace NeonStore
 
         private void CategoryList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            var category = e.ClickedItem as string;
+            string category = e.ClickedItem as string;
             if (!string.IsNullOrWhiteSpace(category))
             {
                 Frame.Navigate(typeof(Apps), "Category:" + category);
@@ -156,7 +241,7 @@ namespace NeonStore
 
         private void NavigateToApp(string id)
         {
-            var app = NeonStoreService.NeonStore
+            var app = NeonStoreService.NeonStore?
                 .FirstOrDefault(a =>
                     string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(a.Title, id, StringComparison.OrdinalIgnoreCase));
@@ -184,26 +269,65 @@ namespace NeonStore
 
         private async void Refresh_Click(object sender, RoutedEventArgs e)
         {
+            var btn = sender as Button;
             try
             {
-                // optional: simple UX feedback
-                var btn = sender as Button;
                 if (btn != null)
                     btn.IsEnabled = false;
 
                 System.Diagnostics.Debug.WriteLine("NeonStore: Manual refresh triggered");
 
                 await NeonStoreService.LoadAsync();
+                await LoadHomeAppUpdatesAsync(forceRefresh: true);
+                PackageLookupService.SyncBadge(NeonStoreService.NeonStore);
+                var allApps = (NeonStoreService.NeonStore ?? Enumerable.Empty<AppItem>())
+                    .Concat(TopApp.TopApps ?? Enumerable.Empty<AppItem>());
+                var _ = ReviewService.PopulateAppRatingsAsync(allApps, forceRefresh: true);
 
                 System.Diagnostics.Debug.WriteLine("NeonStore: Refresh complete ✔");
-
-                if (btn != null)
-                    btn.IsEnabled = true;
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("Refresh ERROR: " + ex.Message);
+
+                if (!NavigationErrorHelper.HasLiveCatalog())
+                {
+                    NavigateToErrorPage(
+                        NavigationErrorHelper.GetMessageForException(ex, isLoadContext: false),
+                        ex.HResult);
+                }
+                else
+                {
+                    try
+                    {
+                        await new MessageDialog(
+                            "Couldn't refresh the catalog right now. Showing cached items.",
+                            "Refresh Failed").ShowAsync();
+                    }
+                    catch { }
+                }
             }
+            finally
+            {
+                if (btn != null)
+                    btn.IsEnabled = true;
+            }
+        }
+
+        private void NavigateToErrorPage(string message, int? hresult = null)
+        {
+            _isRedirectingToError = NavigationErrorHelper.TryNavigateToError(
+                Frame,
+                message,
+                hresult,
+                typeof(MainPage),
+                null,
+                clearBackStackOnRetry: true);
+        }
+
+        private void SeeAllUpdates_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(AppUpdates));
         }
     }
 }

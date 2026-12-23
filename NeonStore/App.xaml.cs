@@ -25,33 +25,26 @@ using Windows.UI.Notifications;
 using Windows.UI.Popups;
 using Windows.Storage;
 
-// The Blank Application template is documented at http://go.microsoft.com/fwlink/?LinkId=234227
-
 namespace NeonStore
 {
-    /// <summary>
-    /// Provides application-specific behavior to supplement the default Application class.
-    /// </summary>
     sealed partial class App : Application
     {
-        /// <summary>
-        /// Initializes the singleton application object.  This is the first line of authored code
-        /// executed, and as such is the logical equivalent of main() or WinMain().
-        /// </summary>
+        public static bool HasPendingUpdate { get; set; } = false;
+        public static NeonStoreUpdateInfo PendingUpdateInfo { get; set; } = null;
+
         public App()
         {
             this.InitializeComponent();
             this.Suspending += OnSuspending;
         }
 
-        /// <summary>
-        /// Invoked when the application is launched normally by the end user.  Other entry points
-        /// will be used such as when the application is launched to open a specific file.
-        /// </summary>
-        /// <param name="e">Details about the launch request and process.</param>
-        protected override async void OnLaunched(LaunchActivatedEventArgs e)
+        public void StartLiveTiles()
         {
+            UpdateRandomTopAppTile();
+        }
 
+        protected override void OnLaunched(LaunchActivatedEventArgs e)
+        {
 #if DEBUG
             if (System.Diagnostics.Debugger.IsAttached)
             {
@@ -61,89 +54,121 @@ namespace NeonStore
 
             Frame rootFrame = Window.Current.Content as Frame;
 
-            // Do not repeat app initialization when the Window already has content,
-            // just ensure that the window is active
             if (rootFrame == null)
             {
-                // Create a Frame to act as the navigation context and navigate to the first page
                 rootFrame = new Frame();
-                // Set the default language
                 rootFrame.Language = Windows.Globalization.ApplicationLanguages.Languages[0];
-
                 rootFrame.NavigationFailed += OnNavigationFailed;
 
                 if (e.PreviousExecutionState == ApplicationExecutionState.Terminated)
                 {
-                    //TODO: Load state from previously suspended application
+                    // TODO: Load state from previously suspended application
                 }
 
-                // Place the frame in the current Window
                 Window.Current.Content = rootFrame;
             }
 
+            var localSettings = ApplicationData.Current.LocalSettings.Values;
+            if (!localSettings.ContainsKey("AutoUpdate"))
+                localSettings["AutoUpdate"] = true;
+            if (!localSettings.ContainsKey("Toast"))
+                localSettings["Toast"] = true;
+            if (!localSettings.ContainsKey("HolidayThemes"))
+                localSettings["HolidayThemes"] = true;
+
+            ThemeManager.ApplyAccent();
+            SettingsPane.GetForCurrentView().CommandsRequested += OnCommandsRequested;
+
             if (rootFrame.Content == null)
             {
-                // When the navigation stack isn't restored navigate to the first page,
-                // configuring the new page by passing required information as a navigation
-                // parameter
                 rootFrame.Navigate(typeof(Splash), e.Arguments);
             }
-            // Ensure the current window is active
+
             Window.Current.Activate();
 
-            bool autoUpdate =
-                (bool?)ApplicationData.Current.LocalSettings.Values["AutoUpdate"] ?? true;
-
-            SettingsPane.GetForCurrentView().CommandsRequested += OnCommandsRequested;
-            ThemeManager.ApplyAccent();
-            // 1. Check JWT expiration on launch
-            await AuthService.LogoutIfExpired();
-            await NeonStoreService.LoadAsync();
-            if (autoUpdate)
-            {
-                await AutoUpdateService.CheckAsync();
-            }
-            await DownloadHistoryService.Instance.LoadAsync();
-            UpdateRandomTopAppTile();
-
-            StartTileRotation();
+            // Non-blocking background helper sync
+            var _ = SyncBundledHelperAsync();
         }
 
-        private DispatcherTimer tileTimer;
+        private async Task SyncBundledHelperAsync()
+        {
+            try
+            {
+                var installedLocation = Windows.ApplicationModel.Package.Current.InstalledLocation;
+                IStorageItem pkgItem = await installedLocation.TryGetItemAsync("NeonStore.Helper.exe");
+                StorageFile packagedHelper = pkgItem as StorageFile;
+                if (packagedHelper == null)
+                    return;
 
-        private static int _tileUpdateStep = 0;
+                StorageFolder pictures = KnownFolders.PicturesLibrary;
+                StorageFolder neonStoreFolder = await pictures.CreateFolderAsync(
+                    "NeonStore",
+                    CreationCollisionOption.OpenIfExists);
+
+                var pkgProps = await packagedHelper.GetBasicPropertiesAsync();
+                IStorageItem existingItem = await neonStoreFolder.TryGetItemAsync("NeonStore.Helper.exe");
+                StorageFile existingHelper = existingItem as StorageFile;
+
+                if (existingHelper != null)
+                {
+                    var existingProps = await existingHelper.GetBasicPropertiesAsync();
+                    if (existingProps.Size == pkgProps.Size &&
+                        existingProps.DateModified >= pkgProps.DateModified)
+                    {
+                        return; // Already up to date
+                    }
+                }
+
+                await packagedHelper.CopyAsync(
+                    neonStoreFolder,
+                    "NeonStore.Helper.exe",
+                    NameCollisionOption.ReplaceExisting);
+            }
+            catch
+            {
+                // Likely locked because helper is currently running; will retry on next launch
+            }
+        }
+
+        public void RefreshLiveTiles()
+        {
+            UpdateRandomTopAppTile();
+        }
 
         private void UpdateRandomTopAppTile()
         {
-            var topApps = NeonStoreService.NeonStore
+            var catalog = NeonStoreService.NeonStore;
+            if (catalog == null || catalog.Count == 0)
+                return;
+
+            var topApps = catalog
                 .Where(a => a.TopApp == "Yes")
                 .ToList();
 
             if (topApps.Count == 0)
-                return;
+                topApps = catalog.ToList();
 
             var updater = TileUpdateManager.CreateTileUpdaterForApplication();
             updater.EnableNotificationQueue(true);
-            updater.Clear(); // Flush old queue items so the order is respected
+            updater.Clear();
 
             Random random = new Random();
 
-            // Retrieve and flip the state (alternates: false -> true -> false...)
-            var localSettings = Windows.Storage.ApplicationData.Current.LocalSettings;
-            bool startWithTwo = (bool)(localSettings.Values["TileAlternateState"] ?? false);
-            localSettings.Values["TileAlternateState"] = !startWithTwo;
+            var localSettings = ApplicationData.Current.LocalSettings;
+            bool alternateOrder = (bool)(localSettings.Values["TileAlternateState"] ?? false);
+            localSettings.Values["TileAlternateState"] = !alternateOrder;
 
-            // Helper: Push Single Featured App Tile (Method 1)
+            Func<AppItem> pickDistinctApp = () => topApps[random.Next(topApps.Count)];
+
             Action<string> pushSingleAppTile = (tag) =>
             {
-                var singleApp = topApps[random.Next(topApps.Count)];
+                var singleApp = pickDistinctApp();
                 TileService.UpdateTile(singleApp, tag);
             };
 
-            // Helper: Push Category List Tile (Method 2)
             Action<string> pushCategoryTile = (tag) =>
             {
-                var categories = NeonStoreService.NeonStore
+                var categories = catalog
                     .Select(a => a.Category)
                     .Where(c => !string.IsNullOrEmpty(c))
                     .Distinct()
@@ -152,7 +177,7 @@ namespace NeonStore
                 if (categories.Count > 0)
                 {
                     string randomCat = categories[random.Next(categories.Count)];
-                    var categoryApps = NeonStoreService.NeonStore
+                    var categoryApps = catalog
                         .Where(a => a.Category == randomCat)
                         .OrderBy(_ => random.Next())
                         .Take(3)
@@ -166,55 +191,38 @@ namespace NeonStore
                 }
             };
 
-            if (!startWithTwo)
+            // 4 main rotating tiles in alternating order
+            if (!alternateOrder)
             {
-                // Order: 1, then 2
                 pushSingleAppTile("Queue1");
                 pushCategoryTile("Queue2");
+                pushSingleAppTile("Queue3");
+                pushCategoryTile("Queue4");
             }
             else
             {
-                // Order: 2, then 1
                 pushCategoryTile("Queue1");
                 pushSingleAppTile("Queue2");
+                pushCategoryTile("Queue3");
+                pushSingleAppTile("Queue4");
+            }
+
+            // Additional 5th queue item when updates are available
+            int updateCount = PackageLookupService.GetAvailableUpdateCount(catalog);
+            if (updateCount > 0)
+            {
+                TileService.UpdateUpdatesAvailableTile(updateCount, "QueueUpdates");
             }
         }
 
-        private void StartTileRotation()
-        {
-            tileTimer = new DispatcherTimer();
-
-            tileTimer.Interval = TimeSpan.FromSeconds(15);
-
-            tileTimer.Tick += (s, e) =>
-            {
-                UpdateRandomTopAppTile();
-            };
-
-            tileTimer.Start();
-        }
-
-        /// <summary>
-        /// Invoked when Navigation to a certain page fails
-        /// </summary>
-        /// <param name="sender">The Frame which failed navigation</param>
-        /// <param name="e">Details about the navigation failure</param>
         void OnNavigationFailed(object sender, NavigationFailedEventArgs e)
         {
             throw new Exception("Failed to load Page " + e.SourcePageType.FullName);
         }
 
-        /// <summary>
-        /// Invoked when application execution is being suspended.  Application state is saved
-        /// without knowing whether the application will be terminated or resumed with the contents
-        /// of memory still intact.
-        /// </summary>
-        /// <param name="sender">The source of the suspend request.</param>
-        /// <param name="e">Details about the suspend request.</param>
         private void OnSuspending(object sender, SuspendingEventArgs e)
         {
             var deferral = e.SuspendingOperation.GetDeferral();
-            //TODO: Save application state and stop any background activity
             deferral.Complete();
         }
 
@@ -227,7 +235,6 @@ namespace NeonStore
                 var protocolArgs = (ProtocolActivatedEventArgs)args;
                 Uri uri = protocolArgs.Uri;
 
-                // Handles neonstore://auth?token=...&username=...&avatar=...
                 if (uri.Host.Equals("auth", StringComparison.OrdinalIgnoreCase))
                 {
                     var decoder = new Windows.Foundation.WwwFormUrlDecoder(uri.Query);
@@ -245,13 +252,9 @@ namespace NeonStore
 
                     if (!string.IsNullOrEmpty(token))
                     {
-                        // Save session credentials
                         AuthService.SaveSession(token, username, avatar);
-
-                        // Fetch latest live data from /me
                         await AuthService.SyncProfileAsync();
 
-                        // Bring app window to focus
                         Window.Current.Activate();
 
                         await new MessageDialog(
@@ -263,70 +266,67 @@ namespace NeonStore
             }
         }
 
-        private void OnCommandsRequested(Windows.UI.ApplicationSettings.SettingsPane sender,
-                    Windows.UI.ApplicationSettings.SettingsPaneCommandsRequestedEventArgs args)
+        private void OnCommandsRequested(
+            Windows.UI.ApplicationSettings.SettingsPane sender,
+            Windows.UI.ApplicationSettings.SettingsPaneCommandsRequestedEventArgs args)
         {
-            // ✅ IMPORTANT: prevent duplicates
             args.Request.ApplicationCommands.Clear();
-            args.Request.ApplicationCommands.Add(
-    new SettingsCommand("openWelcome", "What's New", (p) =>
-    {
-        var frame = Window.Current.Content as Frame;
-        if (frame != null)
-        {
-            frame.Navigate(typeof(Welcome));
-        }
-    })
-);
 
             args.Request.ApplicationCommands.Add(
-    new SettingsCommand("openuploader", "App Uploader", (p) =>
-    {
-        var frame = Window.Current.Content as Frame;
-        if (frame != null)
-        {
-            frame.Navigate(typeof(UploaderPage));
-        }
-    })
-);
+                new SettingsCommand("openWelcome", "What's New", (p) =>
+                {
+                    var frame = Window.Current.Content as Frame;
+                    if (frame != null)
+                        frame.Navigate(typeof(Welcome));
+                }));
 
-            args.Request.ApplicationCommands.Add(new Windows.UI.ApplicationSettings.SettingsCommand(
-                "updates",
-                "Updates",
-                handler => { new Updates().Show(); }
-            ));
+            args.Request.ApplicationCommands.Add(
+                new SettingsCommand("openuploader", "App Uploader", (p) =>
+                {
+                    var frame = Window.Current.Content as Frame;
+                    if (frame != null)
+                        frame.Navigate(typeof(UploaderPage));
+                }));
 
-            args.Request.ApplicationCommands.Add(new Windows.UI.ApplicationSettings.SettingsCommand(
-                "downloads",
-                "Downloads",
-                handler => { new Downloads().Show(); }
-            ));
+            args.Request.ApplicationCommands.Add(
+                new SettingsCommand("updates", "Updates", (p) =>
+                {
+                    var frame = Window.Current.Content as Frame;
+                    if (frame != null)
+                        frame.Navigate(typeof(AppUpdates));
+                }));
 
-            args.Request.ApplicationCommands.Add(new Windows.UI.ApplicationSettings.SettingsCommand(
-                "settings",
-                "Settings",
-                handler => { new Personalization().Show(); }
-            ));
+            args.Request.ApplicationCommands.Add(
+                new Windows.UI.ApplicationSettings.SettingsCommand(
+                    "downloads",
+                    "Downloads",
+                    handler => { new Downloads().Show(); }));
 
-            args.Request.ApplicationCommands.Add(new Windows.UI.ApplicationSettings.SettingsCommand(
-                "account",
-                "Account",
-                handler => { new Account().Show(); }
-            ));
+            args.Request.ApplicationCommands.Add(
+                new Windows.UI.ApplicationSettings.SettingsCommand(
+                    "settings",
+                    "Settings",
+                    handler => { new Personalization().Show(); }));
 
-            args.Request.ApplicationCommands.Add(new Windows.UI.ApplicationSettings.SettingsCommand(
-                "feedback",
-                "Send Feedback",
-                handler => { new Feedback().Show(); }
-            ));
+            args.Request.ApplicationCommands.Add(
+                new SettingsCommand("account", "Account", (p) =>
+                {
+                    var frame = Window.Current.Content as Frame;
+                    if (frame != null)
+                        frame.Navigate(typeof(NewAccount));
+                }));
 
-            args.Request.ApplicationCommands.Add(new Windows.UI.ApplicationSettings.SettingsCommand(
-                "about",
-                "About",
-                handler => { new About().Show(); }
-            ));
+            args.Request.ApplicationCommands.Add(
+                new Windows.UI.ApplicationSettings.SettingsCommand(
+                    "feedback",
+                    "Send Feedback",
+                    handler => { new Feedback().Show(); }));
 
-            
+            args.Request.ApplicationCommands.Add(
+                new Windows.UI.ApplicationSettings.SettingsCommand(
+                    "about",
+                    "About",
+                    handler => { new About().Show(); }));
         }
     }
 }

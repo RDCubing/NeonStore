@@ -24,15 +24,19 @@ namespace NeonStore
         public static ObservableCollection<string> Categories { get; }
             = new ObservableCollection<string>();
 
-        // PUBLISHERS (NEW)
         public static ObservableCollection<string> Publishers { get; }
             = new ObservableCollection<string>();
+
+        public static int? LastErrorHResult { get; private set; }
+        public static string LastErrorMessage { get; private set; }
 
         public static async Task LoadAsync()
         {
             try
             {
                 Debug.WriteLine("NeonStoreService: Loading...");
+                LastErrorHResult = null;
+                LastErrorMessage = null;
 
                 HttpClient client = new HttpClient();
 
@@ -47,58 +51,64 @@ namespace NeonStore
                 if (data?.NeonStore == null)
                 {
                     Debug.WriteLine("NeonStore is NULL");
-                    return;
+                    LastErrorMessage = "Catalog response was empty.";
+                    throw new InvalidOperationException(LastErrorMessage);
                 }
 
-                await CoreApplication.MainView.CoreWindow.Dispatcher.RunAsync(
-                    CoreDispatcherPriority.Normal,
-                    () =>
+                Action applyCollections = () =>
+                {
+                    NeonStore.Clear();
+                    TopApps.Clear();
+                    OtherApps.Clear();
+                    Categories.Clear();
+                    Publishers.Clear();
+
+                    foreach (var app in data.NeonStore)
                     {
-                        NeonStore.Clear();
-                        TopApps.Clear();
-                        OtherApps.Clear();
-                        Categories.Clear();
-                        Publishers.Clear();
+                        NeonStore.Add(app);
 
-                        foreach (var app in data.NeonStore)
+                        if (app.TopApp == "Yes")
+                            TopApps.Add(app);
+                        else
+                            OtherApps.Add(app);
+
+                        if (!string.IsNullOrEmpty(app.Category))
                         {
-                            NeonStore.Add(app);
-
-                            // TOP APPS
-                            if (app.TopApp == "Yes")
-                                TopApps.Add(app);
-                            else
-                                OtherApps.Add(app);
-
-                            // CATEGORY
-                            if (!string.IsNullOrEmpty(app.Category))
-                            {
-                                if (!Categories.Contains(app.Category))
-                                    Categories.Add(app.Category);
-                            }
-
-                            // PUBLISHER (NEW)
-                            if (!string.IsNullOrEmpty(app.Publisher))
-                            {
-                                if (!Publishers.Contains(app.Publisher))
-                                    Publishers.Add(app.Publisher);
-                            }
-
-                            Debug.WriteLine("Added: " + app.Title);
+                            if (!Categories.Contains(app.Category))
+                                Categories.Add(app.Category);
                         }
-                    });
+
+                        if (!string.IsNullOrEmpty(app.Publisher))
+                        {
+                            if (!Publishers.Contains(app.Publisher))
+                                Publishers.Add(app.Publisher);
+                        }
+
+                        Debug.WriteLine("Added: " + app.Title);
+                    }
+                };
+
+                var window = CoreApplication.MainView?.CoreWindow;
+                if (window != null)
+                {
+                    await window.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => applyCollections());
+                }
+                else
+                {
+                    applyCollections();
+                }
 
                 Debug.WriteLine("NeonStoreService: Done ✔");
             }
             catch (Exception ex)
             {
+                LastErrorHResult = ex.HResult;
+                LastErrorMessage = ex.Message;
                 Debug.WriteLine("NeonStoreService ERROR: " + ex.Message);
+                throw;
             }
         }
 
-        /// <summary>
-        /// Retrieves all apps registered to a specific publisher.
-        /// </summary>
         public static ObservableCollection<AppItem> GetAppsByPublisher(string publisherName)
         {
             if (string.IsNullOrEmpty(publisherName))

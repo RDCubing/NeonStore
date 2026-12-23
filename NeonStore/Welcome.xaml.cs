@@ -35,8 +35,24 @@ namespace NeonStore
 
         private void FadeOutStoryboard_Completed(object sender, object e)
         {
+            Windows.Storage.ApplicationData.Current.LocalSettings.Values["HasOpened"] = true;
+
             var frame = Window.Current.Content as Frame;
-            frame?.Navigate(typeof(MainPage));
+            if (frame == null) return;
+
+            if (App.HasPendingUpdate && App.PendingUpdateInfo != null)
+            {
+                var info = App.PendingUpdateInfo;
+                App.HasPendingUpdate = false;
+                App.PendingUpdateInfo = null;
+                frame.Navigate(typeof(UpdateAvailablePage), info);
+            }
+            else
+            {
+                frame.Navigate(typeof(MainPage));
+            }
+
+            frame.BackStack.Clear();
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)

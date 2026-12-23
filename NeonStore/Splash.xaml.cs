@@ -1,29 +1,14 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Runtime.InteropServices.WindowsRuntime;
-using Windows.Foundation;
-using Windows.Foundation.Collections;
+using System.Threading.Tasks;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Controls.Primitives;
-using Windows.UI.Xaml.Data;
-using Windows.UI.Xaml.Input;
-using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Navigation;
-using Windows.Graphics.Display;
-using Windows.UI.Xaml.Media.Imaging;
-
-// The Blank Page item template is documented at http://go.microsoft.com/fwlink/?LinkId=234238
 
 namespace NeonStore
 {
-    /// <summary>
-    /// An empty page that can be used on its own or navigated to within a Frame.
-    /// </summary>
     public sealed partial class Splash : Page
     {
+        private bool _started = false;
         private string[] messages =
         {
             "Did you know this was called GeekHub aka NanoStore in the first place?",
@@ -48,45 +33,12 @@ namespace NeonStore
             this.InitializeComponent();
             UpdateWelcomeUserText();
             SetRandomLoadingText();
-            StartTimer();
         }
 
         private void SetRandomLoadingText()
         {
             Random rnd = new Random();
-            int index = rnd.Next(messages.Length);
-
-            LoadingText.Text = messages[index];
-        }
-
-        private void StartTimer()
-        {
-            var timer = new DispatcherTimer();
-            timer.Interval = TimeSpan.FromSeconds(3);
-
-            var settings = Windows.Storage.ApplicationData.Current.LocalSettings;
-
-            timer.Tick += (s, e) =>
-            {
-                timer.Stop();
-
-                
-
-                // default = NOT new version unless missing
-                bool isNewVersion = !settings.Values.ContainsKey("HasOpened");
-
-                if (isNewVersion)
-                {
-                    settings.Values["HasOpened"] = true;
-                    Frame.Navigate(typeof(Welcome));
-                }
-                else
-                {
-                    Frame.Navigate(typeof(MainPage));
-                }
-            };
-
-            timer.Start();
+            LoadingText.Text = messages[rnd.Next(messages.Length)];
         }
 
         private void UpdateWelcomeUserText()
@@ -104,6 +56,133 @@ namespace NeonStore
             else
             {
                 WelcomeUserText.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            if (_started) return;
+            _started = true;
+
+            await RunStartupSequenceAsync();
+        }
+
+        private async Task RunStartupSequenceAsync()
+        {
+            var settings = Windows.Storage.ApplicationData.Current.LocalSettings;
+            DateTime startTime = DateTime.UtcNow;
+
+            bool catalogLoaded = false;
+            int? catalogErrorHResult = null;
+            Exception catalogError = null;
+
+            try
+            {
+                await AuthService.LogoutIfExpired();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Startup AuthService ERROR: " + ex.Message);
+            }
+
+            try
+            {
+                await NeonStoreService.LoadAsync();
+                catalogLoaded = NavigationErrorHelper.HasLiveCatalog();
+            }
+            catch (Exception ex)
+            {
+                catalogError = ex;
+                catalogErrorHResult = ex.HResult;
+                System.Diagnostics.Debug.WriteLine("Startup NeonStoreService ERROR: " + ex.Message);
+            }
+
+            var app = Application.Current as App;
+            if (app != null)
+            {
+                try
+                {
+                    app.StartLiveTiles();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("Startup StartLiveTiles ERROR: " + ex.Message);
+                }
+            }
+
+            double elapsedMs = (DateTime.UtcNow - startTime).TotalMilliseconds;
+            if (elapsedMs < 1800)
+                await Task.Delay((int)(1800 - elapsedMs));
+
+            bool opened = settings.Values.ContainsKey("HasOpened") &&
+                          settings.Values["HasOpened"] is bool &&
+                          (bool)settings.Values["HasOpened"];
+            bool isFirstRun = !opened;
+            bool autoUpdate = (bool?)settings.Values["AutoUpdate"] ?? true;
+
+            if (autoUpdate && catalogLoaded)
+            {
+                try
+                {
+                    // Only navigate straight to UpdateAvailablePage if NOT first run
+                    var updateResult = await AutoUpdateService.CheckAsync(navigateIfAvailable: !isFirstRun);
+                    if (updateResult == UpdateResult.Available)
+                    {
+                        if (isFirstRun)
+                        {
+                            App.HasPendingUpdate = true;
+                            Frame.Navigate(typeof(Welcome));
+                            ClearBackStackSafe();
+                            return;
+                        }
+
+                        ClearBackStackSafe();
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("Startup AutoUpdate ERROR: " + ex.Message);
+                }
+            }
+
+            if (isFirstRun)
+            {
+                Frame.Navigate(typeof(Welcome));
+            }
+            else if (!catalogLoaded)
+            {
+                string message = catalogError != null
+                    ? NavigationErrorHelper.GetMessageForException(catalogError, isLoadContext: false)
+                    : NavigationErrorHelper.DefaultOfflineMessage;
+
+                NavigationErrorHelper.TryNavigateToError(
+                    Frame,
+                    message,
+                    catalogErrorHResult,
+                    typeof(MainPage),
+                    null,
+                    clearBackStackOnRetry: true);
+            }
+            else
+            {
+                Frame.Navigate(typeof(MainPage));
+            }
+
+            ClearBackStackSafe();
+        }
+
+        private void ClearBackStackSafe()
+        {
+            try
+            {
+                if (Frame != null && Frame.BackStack != null)
+                    Frame.BackStack.Clear();
+            }
+            catch
+            {
+                // Ignore if BackStack is not supported on this build
             }
         }
     }

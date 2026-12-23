@@ -32,20 +32,18 @@ namespace NeonStore
                 UpdateProgressRing.Visibility = Visibility.Visible;
                 UpdateProgressRing.IsActive = true;
 
-                UpdateStatusText.Text = "Checking for updates...";
-
-                // ✅ staged fake loading UX
                 UpdateStatusText.Text = "Connecting...";
-                await Task.Delay(750);
+                await Task.Delay(500);
 
                 UpdateStatusText.Text = "Downloading update metadata...";
-                await Task.Delay(750);
+                await Task.Delay(500);
 
-                var result = await AutoUpdateService.CheckAsync();
+                var result = await AutoUpdateService.CheckAsync(navigateIfAvailable: true);
 
                 if (result == UpdateResult.Available)
                 {
                     UpdateStatusText.Text = "Update available!";
+                    this.Hide(); // Dismiss the SettingsFlyout so UpdateAvailablePage is visible
                 }
                 else if (result == UpdateResult.UpToDate)
                 {

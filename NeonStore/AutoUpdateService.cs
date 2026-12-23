@@ -1,12 +1,11 @@
 ﻿using System;
-using System.Threading.Tasks;
-using Windows.Web.Http;
-using Newtonsoft.Json;
-using Windows.Storage;
-using Windows.System;
-using Windows.UI.Popups;
 using System.IO;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
 using Windows.ApplicationModel;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.Web.Http;
 
 namespace NeonStore
 {
@@ -19,7 +18,7 @@ namespace NeonStore
 
     public class AutoUpdateService
     {
-        public static async Task<UpdateResult> CheckAsync()
+        public static async Task<UpdateResult> CheckAsync(bool navigateIfAvailable = true)
         {
             try
             {
@@ -30,15 +29,43 @@ namespace NeonStore
                 HttpClient client = new HttpClient();
                 string json = await client.GetStringAsync(new Uri(updateUrl));
 
-                UpdateInfo update =
-                    JsonConvert.DeserializeObject<UpdateInfo>(json);
+                UpdateInfo update = JsonConvert.DeserializeObject<UpdateInfo>(json);
+                if (update == null || string.IsNullOrWhiteSpace(update.Version) || string.IsNullOrWhiteSpace(update.DownloadUrl))
+                    return UpdateResult.Failed;
 
                 Version current = GetAppVersion();
-                Version latest = new Version(update.Version);
+                Version latest;
+                if (!PackageLookupService.TryParseNormalizedVersion(update.Version, out latest))
+                    return UpdateResult.Failed;
 
                 if (latest > current)
                 {
-                    await ShowUpdateDialog(update);
+                    var navInfo = new NeonStoreUpdateInfo
+                    {
+                        LatestVersion = update.Version,
+                        DownloadUrl = update.DownloadUrl,
+                        Changelog = update.Message,
+                        FileName = Path.GetFileName(new Uri(update.DownloadUrl).LocalPath)
+                    };
+
+                    App.PendingUpdateInfo = navInfo;
+
+                    if (navigateIfAvailable)
+                    {
+                        var rootFrame = Window.Current.Content as Frame;
+                        if (rootFrame != null)
+                        {
+                            if (rootFrame.Content is Welcome)
+                            {
+                                App.HasPendingUpdate = true;
+                            }
+                            else if (rootFrame.CurrentSourcePageType != typeof(UpdateAvailablePage))
+                            {
+                                rootFrame.Navigate(typeof(UpdateAvailablePage), navInfo);
+                            }
+                        }
+                    }
+
                     return UpdateResult.Available;
                 }
 
@@ -50,91 +77,10 @@ namespace NeonStore
             }
         }
 
-        // ✅ Package version helper
         private static Version GetAppVersion()
         {
             var v = Package.Current.Id.Version;
-            return new Version($"{v.Major}.{v.Minor}.{v.Build}.{v.Revision}");
+            return new Version(v.Major, v.Minor, v.Build, v.Revision);
         }
-
-        private static async Task ShowUpdateDialog(UpdateInfo update)
-        {
-            MessageDialog dialog = new MessageDialog(
-                update.Message + "\n\nVersion: " + update.Version,
-                update.Name);
-
-            dialog.Commands.Add(new UICommand("Update"));
-            dialog.Commands.Add(new UICommand("Later"));
-
-            var result = await dialog.ShowAsync();
-
-            if (result.Label == "Update")
-            {
-                try
-                {
-                    var uri = new Uri(update.DownloadUrl);
-
-                    bool toast =
-    (bool?)ApplicationData.Current.LocalSettings.Values["Toast"] ?? true;
-
-                    if (toast)
-                    {
-                        ToastService.Show("Update started", update.Name, null);
-                    }
-
-                    var picker = new Windows.Storage.Pickers.FileSavePicker();
-                    picker.SuggestedStartLocation =
-                        Windows.Storage.Pickers.PickerLocationId.Downloads;
-
-                    string fileName = Path.GetFileName(uri.LocalPath);
-
-                    if (string.IsNullOrEmpty(fileName))
-                        fileName = update.Name + ".appx";
-
-                    picker.SuggestedFileName = fileName;
-
-                    string extension = Path.GetExtension(uri.AbsolutePath);
-                    if (string.IsNullOrEmpty(extension))
-                        extension = ".appx";
-
-                    picker.FileTypeChoices.Add(
-                        "Package",
-                        new System.Collections.Generic.List<string> { extension }
-                    );
-
-                    var file = await picker.PickSaveFileAsync();
-                    if (file == null) return;
-
-                    var client = new HttpClient();
-                    var buffer = await client.GetBufferAsync(uri);
-
-                    await FileIO.WriteBufferAsync(file, buffer);
-
-                    if (toast)
-                    {
-                        ToastService.Show1("Update downloaded", update.Name);
-                    }
-
-                    var installDialog = new MessageDialog(
-                        $"\"{file.Name}\" downloaded. Install now?");
-
-                    installDialog.Commands.Add(new UICommand("Open"));
-                    installDialog.Commands.Add(new UICommand("Cancel"));
-
-                    var result2 = await installDialog.ShowAsync();
-
-                    if (result2.Label == "Open")
-                    {
-                        await Launcher.LaunchFileAsync(file);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    await new MessageDialog(ex.ToString(), "Update Error").ShowAsync();
-                }
-            }
-        }
-
-        
     }
 }

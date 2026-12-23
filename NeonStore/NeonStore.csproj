@@ -122,6 +122,9 @@
     <Compile Include="AppState.cs" />
     <Compile Include="AppSubmissionModel.cs" />
     <Compile Include="AppSubmissionService.cs" />
+    <Compile Include="AppUpdates.xaml.cs">
+      <DependentUpon>AppUpdates.xaml</DependentUpon>
+    </Compile>
     <Compile Include="AuthService.cs" />
     <Compile Include="AutoUpdateService.cs" />
     <Compile Include="AvatarFallbackConverter.cs" />
@@ -133,6 +136,7 @@
       <DependentUpon>CategoryAppsPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="CategoryItem.cs" />
+    <Compile Include="CertificateCheckHelper.cs" />
     <Compile Include="ColorService.cs" />
     <Compile Include="Common\NavigationHelper.cs" />
     <Compile Include="Common\ObservableDictionary.cs" />
@@ -143,11 +147,19 @@
     <Compile Include="Downloads.xaml.cs">
       <DependentUpon>Downloads.xaml</DependentUpon>
     </Compile>
+    <Compile Include="ErrorPage.xaml.cs">
+      <DependentUpon>ErrorPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Extensions.cs" />
     <Compile Include="Feedback.xaml.cs">
       <DependentUpon>Feedback.xaml</DependentUpon>
     </Compile>
     <Compile Include="FeedbackService.cs" />
+    <Compile Include="HelperBackgroundRunner.cs" />
+    <Compile Include="HelperBridge.cs" />
+    <Compile Include="HolidayFooterArt.xaml.cs">
+      <DependentUpon>HolidayFooterArt.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Languages.xaml.cs">
       <DependentUpon>Languages.xaml</DependentUpon>
     </Compile>
@@ -155,8 +167,13 @@
       <DependentUpon>MainPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="MainViewModel.cs" />
+    <Compile Include="NavigationErrorHelper.cs" />
     <Compile Include="NeonStoreService.cs" />
+    <Compile Include="NewAccount.xaml.cs">
+      <DependentUpon>NewAccount.xaml</DependentUpon>
+    </Compile>
     <Compile Include="OtherApp.cs" />
+    <Compile Include="PackageLookupService.cs" />
     <Compile Include="Personalization.xaml.cs">
       <DependentUpon>Personalization.xaml</DependentUpon>
     </Compile>
@@ -187,6 +204,10 @@
     <Compile Include="TopApps.xaml.cs">
       <DependentUpon>TopApps.xaml</DependentUpon>
     </Compile>
+    <Compile Include="UpdateAvailablePage.xaml.cs">
+      <DependentUpon>UpdateAvailablePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UpdateChecker.cs" />
     <Compile Include="UpdateDialog.cs" />
     <Compile Include="UpdateInfo.cs" />
     <Compile Include="Updates.xaml.cs">
@@ -263,6 +284,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="AppUpdates.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="CategoriesPage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -275,7 +300,15 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="ErrorPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="Feedback.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="HolidayFooterArt.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -286,6 +319,10 @@
     <Page Include="MainPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
+    </Page>
+    <Page Include="NewAccount.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Personalization.xaml">
       <SubType>Designer</SubType>
@@ -312,6 +349,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="TopApps.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="UpdateAvailablePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
